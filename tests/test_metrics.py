@@ -7,6 +7,7 @@ from splinator.metrics import (
     expected_calibration_error,
     spiegelhalters_z_statistic,
     ts_refinement_loss,
+    spline_refinement_loss,
     calibration_loss,
     logloss_decomposition,
 )
@@ -73,6 +74,75 @@ class TestTSRefinementLoss:
         loss = ts_refinement_loss(y_true, y_pred, sample_weight=weights)
         assert loss > 0
         assert np.isfinite(loss)
+
+
+class TestSplineRefinementLoss:
+    """Tests for spline_refinement_loss function."""
+
+    def test_unweighted_call_returns_finite_loss(self):
+        """Unweighted spline refinement should run and return a sensible loss."""
+        y_true = np.array([0, 0, 0, 1, 0, 1, 1, 1, 0, 1])
+        y_pred = np.array([0.1, 0.2, 0.25, 0.3, 0.4, 0.55, 0.7, 0.8, 0.35, 0.9])
+
+        loss = spline_refinement_loss(y_true, y_pred, n_knots=3, C=1.0)
+
+        assert np.isfinite(loss)
+        assert loss > 0
+        # Recalibrated log-loss should not exceed the uninformative baseline of log(2)
+        # by a large margin on this small, reasonably ranked example.
+        assert loss < 1.0
+
+    def test_weighted_call_works(self):
+        """Weighted spline refinement should run and return a finite loss."""
+        y_true = np.array([0, 0, 0, 1, 0, 1, 1, 1, 0, 1])
+        y_pred = np.array([0.1, 0.2, 0.25, 0.3, 0.4, 0.55, 0.7, 0.8, 0.35, 0.9])
+        weights = np.array([1.0, 2.0, 1.0, 1.5, 1.0, 2.0, 1.0, 1.0, 0.5, 2.0])
+
+        loss = spline_refinement_loss(y_true, y_pred, n_knots=3, C=1.0, sample_weight=weights)
+
+        assert np.isfinite(loss)
+        assert loss > 0
+
+    def test_zero_weight_samples_match_subset_fit(self):
+        """Zero-weight samples should not change the refinement loss."""
+        np.random.seed(0)
+        n = 60
+        y_pred = np.clip(np.random.beta(2.0, 2.0, n), 1e-3, 1 - 1e-3)
+        y_true = (np.random.rand(n) < y_pred).astype(int)
+
+        weights = np.ones(n)
+        weights[-8:] = 0.0
+
+        loss_weighted = spline_refinement_loss(
+            y_true, y_pred, n_knots=4, C=1.0, sample_weight=weights
+        )
+        loss_subset = spline_refinement_loss(
+            y_true[:-8], y_pred[:-8], n_knots=4, C=1.0
+        )
+
+        np.testing.assert_allclose(loss_weighted, loss_subset, rtol=1e-6, atol=1e-8)
+
+    def test_integer_weights_match_duplicated_data(self):
+        """Integer sample weights should match duplicating the corresponding rows."""
+        np.random.seed(1)
+        n = 40
+        y_pred = np.clip(np.linspace(0.05, 0.95, n), 1e-3, 1 - 1e-3)
+        y_true = (np.random.rand(n) < y_pred).astype(int)
+        weights = np.ones(n, dtype=int)
+        weights[::5] = 2
+        weights[1::7] = 3
+
+        loss_weighted = spline_refinement_loss(
+            y_true, y_pred, n_knots=4, C=1.0, sample_weight=weights
+        )
+
+        dup_idx = np.repeat(np.arange(n), weights)
+        loss_duplicated = spline_refinement_loss(
+            y_true[dup_idx], y_pred[dup_idx], n_knots=4, C=1.0
+        )
+
+        # Knot quantiles can differ slightly between weighted and duplicated inputs.
+        np.testing.assert_allclose(loss_weighted, loss_duplicated, rtol=1e-3, atol=1e-4)
 
 
 class TestCalibrationLoss:
