@@ -7,9 +7,25 @@ The wrappers handle framework-specific signatures and automatically
 extract sample weights where available.
 """
 
+import inspect
+
 import numpy as np
 from sklearn.metrics import make_scorer
 from scipy.special import expit
+
+
+def _make_sklearn_scorer(score_func, greater_is_better):
+    """Build an sklearn scorer that requests predicted probabilities.
+
+    scikit-learn 1.4 introduced ``response_method`` and later removed
+    ``needs_proba``. Older supported versions only accept ``needs_proba``.
+    """
+    scorer_kwargs = {'greater_is_better': greater_is_better}
+    if 'response_method' in inspect.signature(make_scorer).parameters:
+        scorer_kwargs['response_method'] = 'predict_proba'
+    else:
+        scorer_kwargs['needs_proba'] = True
+    return make_scorer(score_func, **scorer_kwargs)
 
 
 def make_metric_wrapper(
@@ -102,12 +118,7 @@ def make_metric_wrapper(
                 y_pred = y_pred[:, 1]
             return metric_fn(y_true, y_pred)
         
-        return make_scorer(
-            sklearn_metric,
-            greater_is_better=higher_is_better,
-            needs_proba=True,
-            response_method='predict_proba',
-        )
+        return _make_sklearn_scorer(sklearn_metric, higher_is_better)
     
     elif framework == 'xgboost':
         def xgb_wrapper(y_pred, dtrain):

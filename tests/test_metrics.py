@@ -176,6 +176,71 @@ class TestMakeMetricWrapper:
         
         # Should be a sklearn scorer object
         assert hasattr(scorer, '_score_func')
+
+    def test_sklearn_scorer_on_fitted_classifier(self):
+        """Scorer should evaluate a fitted classifier via predict_proba."""
+        from sklearn.datasets import make_classification
+        from sklearn.linear_model import LogisticRegression
+
+        X, y = make_classification(
+            n_samples=60, n_features=4, n_informative=3, n_redundant=0, random_state=0
+        )
+        clf = LogisticRegression(max_iter=200).fit(X, y)
+        scorer = make_metric_wrapper(ts_refinement_loss, 'sklearn')
+
+        score = scorer(clf, X, y)
+        probs = clf.predict_proba(X)[:, 1]
+        expected_loss = ts_refinement_loss(y, probs)
+
+        assert np.isfinite(score)
+        # Default higher_is_better=False, so sklearn sign-flips the loss.
+        np.testing.assert_allclose(score, -expected_loss, rtol=1e-6, atol=1e-8)
+
+    def test_sklearn_scorer_greater_is_better_sign(self):
+        """greater_is_better should control the sklearn score sign."""
+        from sklearn.datasets import make_classification
+        from sklearn.linear_model import LogisticRegression
+
+        X, y = make_classification(
+            n_samples=60, n_features=4, n_informative=3, n_redundant=0, random_state=1
+        )
+        clf = LogisticRegression(max_iter=200).fit(X, y)
+        probs = clf.predict_proba(X)[:, 1]
+        loss = ts_refinement_loss(y, probs)
+
+        loss_scorer = make_metric_wrapper(
+            ts_refinement_loss, 'sklearn', higher_is_better=False
+        )
+        score_scorer = make_metric_wrapper(
+            ts_refinement_loss, 'sklearn', higher_is_better=True
+        )
+
+        np.testing.assert_allclose(loss_scorer(clf, X, y), -loss, rtol=1e-6, atol=1e-8)
+        np.testing.assert_allclose(score_scorer(clf, X, y), loss, rtol=1e-6, atol=1e-8)
+        assert loss_scorer(clf, X, y) < 0
+
+    def test_sklearn_scorer_grid_search(self):
+        """Scorer should work as a GridSearchCV scoring callable."""
+        from sklearn.datasets import make_classification
+        from sklearn.linear_model import LogisticRegression
+        from sklearn.model_selection import GridSearchCV
+
+        X, y = make_classification(
+            n_samples=80, n_features=4, n_informative=3, n_redundant=0, random_state=2
+        )
+        scorer = make_metric_wrapper(ts_refinement_loss, 'sklearn')
+        grid = GridSearchCV(
+            LogisticRegression(max_iter=200),
+            param_grid={'C': [0.1, 1.0]},
+            scoring=scorer,
+            cv=3,
+        )
+        grid.fit(X, y)
+
+        assert grid.best_params_['C'] in (0.1, 1.0)
+        assert np.isfinite(grid.best_score_)
+        # Loss scorer is sign-flipped, so CV scores are negative.
+        assert grid.best_score_ < 0
     
     def test_xgboost_wrapper(self):
         """Test XGBoost wrapper signature."""
