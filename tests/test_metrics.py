@@ -39,6 +39,38 @@ class TestMetrics(unittest.TestCase):
         ece = expected_calibration_error(labels, scores, n_bins=2)
         self.assertAlmostEqual(0.07, ece, places=3)
 
+    def test_expected_calibration_error_tied_predictions(self):
+        """Tied predictions should use sample-weighted bin contributions."""
+        labels = np.array([0, 0, 0, 0, 0, 1, 1, 1])
+        scores = np.array([0.1, 0.1, 0.1, 0.1, 0.1, 0.8, 0.8, 0.8])
+        # Two occupied bins: 5 samples with |0.0-0.1|=0.1 and 3 with |1.0-0.8|=0.2
+        # ECE = (5*0.1 + 3*0.2) / 8 = 0.1375
+        ece = expected_calibration_error(labels, scores, n_bins=10)
+        self.assertAlmostEqual(0.1375, ece, places=6)
+
+    def test_expected_calibration_error_constant_predictions(self):
+        """Constant predictions occupy one bin, so ECE is the single-bin gap."""
+        labels = np.array([0, 1, 0, 1, 0, 1])
+        scores = np.array([0.4, 0.4, 0.4, 0.4, 0.4, 0.4])
+        ece = expected_calibration_error(labels, scores, n_bins=10)
+        self.assertAlmostEqual(0.1, ece, places=6)
+
+    def test_expected_calibration_error_unequal_bins(self):
+        """Unequal bin sizes should be weighted by sample count, not n_bins."""
+        labels = np.array([0, 0, 0, 0, 0, 0, 1, 1])
+        scores = np.array([0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.9, 0.9])
+        # Bin gaps: |0.0-0.2|=0.2 on 6 samples and |1.0-0.9|=0.1 on 2 samples
+        # ECE = (6*0.2 + 2*0.1) / 8 = 0.175
+        ece = expected_calibration_error(labels, scores, n_bins=10)
+        self.assertAlmostEqual(0.175, ece, places=6)
+
+    def test_expected_calibration_error_rejects_invalid_probabilities(self):
+        """Out-of-range probabilities should still raise ValueError."""
+        labels = np.array([0, 1, 0, 1])
+        scores = np.array([0.1, 1.2, 0.3, 0.4])
+        with self.assertRaises(ValueError):
+            expected_calibration_error(labels, scores, n_bins=2)
+
 
 class TestTSRefinementLoss:
     """Tests for ts_refinement_loss function."""
