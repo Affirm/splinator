@@ -57,6 +57,21 @@ class TestWeightedCrossEntropy:
         assert result > 0
         assert result < 0.01
 
+    def test_column_labels_match_1d(self):
+        """(n, 1) labels should match 1D labels."""
+        y_true = np.array([0, 1, 0, 1])
+        y_pred = np.array([0.1, 0.8, 0.3, 0.7])
+
+        loss_1d = _weighted_cross_entropy(y_true, y_pred)
+        loss_col = _weighted_cross_entropy(y_true.reshape(-1, 1), y_pred)
+
+        np.testing.assert_allclose(loss_1d, loss_col)
+
+    def test_mismatched_lengths_raise(self):
+        """Mismatched label and prediction lengths should raise ValueError."""
+        with pytest.raises(ValueError, match="same length"):
+            _weighted_cross_entropy(np.array([0, 1, 0]), np.array([0.1, 0.9]))
+
 
 class TestFindOptimalTemperature:
     """Tests for find_optimal_temperature function."""
@@ -130,6 +145,21 @@ class TestFindOptimalTemperature:
         
         with pytest.raises(ValueError, match="must contain only 0 and 1"):
             find_optimal_temperature(y_true, y_pred)
+
+    def test_column_labels_match_1d(self):
+        """(n, 1) labels should produce the same temperature as 1D labels."""
+        y_true = np.array([0, 0, 1, 1, 0, 1])
+        y_pred = np.array([0.2, 0.3, 0.7, 0.8, 0.4, 0.6])
+
+        temp_1d = find_optimal_temperature(y_true, y_pred)
+        temp_col = find_optimal_temperature(y_true.reshape(-1, 1), y_pred)
+
+        np.testing.assert_allclose(temp_1d, temp_col)
+
+    def test_mismatched_lengths_raise(self):
+        """Mismatched label and prediction lengths should raise ValueError."""
+        with pytest.raises(ValueError, match="same length"):
+            find_optimal_temperature(np.array([0, 1, 0, 1]), np.array([0.1, 0.9, 0.2]))
 
 
 class TestApplyTemperatureScaling:
