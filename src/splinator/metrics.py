@@ -40,10 +40,42 @@ def spiegelhalters_z_statistic(
 
 def expected_calibration_error(labels, preds, n_bins=10):
     # type: (np.array, np.array, int) -> float
+    """Expected calibration error with sample-weighted quantile bins.
+
+    Bins follow sklearn's quantile strategy. Empty bins are dropped, and each
+    remaining bin contributes ``|mean_pred - frac_pos|`` in proportion to its
+    sample count.
+
+    Parameters
+    ----------
+    labels : array-like of shape (n_samples,)
+        True binary labels.
+    preds : array-like of shape (n_samples,)
+        Predicted probabilities in [0, 1].
+    n_bins : int, default=10
+        Number of quantile bins.
+
+    Returns
+    -------
+    ece : float
+        Sample-weighted expected calibration error.
+    """
+    labels = np.asarray(labels)
+    preds = np.asarray(preds)
+
+    # calibration_curve validates binary labels, probability range, and lengths.
     fop, mpv = calibration_curve(y_true=labels, y_prob=preds, n_bins=n_bins, strategy='quantile')
-    diff = np.array(fop) - np.array(mpv)
-    ece = sum([abs(delta) for delta in diff]) / float(n_bins)
-    return ece
+
+    preds_1d = np.ravel(preds)
+    quantiles = np.linspace(0, 1, n_bins + 1)
+    bins = np.percentile(preds_1d, quantiles * 100)
+    binids = np.searchsorted(bins[1:-1], preds_1d)
+    bin_total = np.bincount(binids, minlength=n_bins)
+    bin_counts = bin_total[bin_total != 0]
+
+    abs_diff = np.abs(np.asarray(fop) - np.asarray(mpv))
+    ece = np.sum(bin_counts * abs_diff) / float(preds_1d.size)
+    return float(ece)
 
 
 def ts_refinement_loss(y_true, y_pred, sample_weight=None):
