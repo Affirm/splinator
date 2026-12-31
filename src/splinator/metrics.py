@@ -25,6 +25,7 @@ from splinator.temperature_scaling import (
     find_optimal_temperature,
     apply_temperature_scaling,
     _weighted_cross_entropy,
+    _normalize_metric_inputs,
 )
 
 
@@ -33,6 +34,7 @@ def spiegelhalters_z_statistic(
     preds,  # type: np.array
 ):
     # type: (...) -> float
+    labels, preds, _ = _normalize_metric_inputs(labels, preds)
     a = ((labels - preds) * (1 - 2 * preds)).sum()
     b = ((1 - 2 * preds) ** 2 * preds * (1 - preds)).sum()
     return float(a / b ** 0.5)
@@ -112,8 +114,7 @@ def ts_refinement_loss(y_true, y_pred, sample_weight=None):
     logloss_decomposition : Complete decomposition with all components
     make_metric_wrapper : Factory to create framework-specific wrappers
     """
-    y_true = np.asarray(y_true)
-    y_pred = np.asarray(y_pred)
+    y_true, y_pred, sample_weight = _normalize_metric_inputs(y_true, y_pred, sample_weight)
     
     # Clip predictions to avoid numerical issues
     eps = 1e-15
@@ -156,8 +157,7 @@ def ts_brier_refinement(y_true, y_pred, sample_weight=None):
     ts_refinement_loss : Log-loss after temperature scaling
     brier_refinement_score : Brier after spline/isotonic recalibration
     """
-    y_true = np.asarray(y_true)
-    y_pred = np.asarray(y_pred)
+    y_true, y_pred, sample_weight = _normalize_metric_inputs(y_true, y_pred, sample_weight)
     
     # Clip predictions to avoid numerical issues
     eps = 1e-15
@@ -173,7 +173,6 @@ def ts_brier_refinement(y_true, y_pred, sample_weight=None):
     if sample_weight is None:
         return float(np.mean((y_true - calibrated) ** 2))
     else:
-        sample_weight = np.asarray(sample_weight)
         return float(np.average((y_true - calibrated) ** 2, weights=sample_weight))
 
 
@@ -229,8 +228,7 @@ def spline_refinement_loss(y_true, y_pred, n_knots=5, C=1.0, sample_weight=None)
     """
     from splinator.estimators import LinearSplineLogisticRegression
     
-    y_true = np.asarray(y_true)
-    y_pred = np.asarray(y_pred)
+    y_true, y_pred, sample_weight = _normalize_metric_inputs(y_true, y_pred, sample_weight)
     
     # Clip predictions to avoid numerical issues
     eps = 1e-15
@@ -288,8 +286,7 @@ def calibration_loss(y_true, y_pred, sample_weight=None):
     ts_refinement_loss : The irreducible portion of the loss
     logloss_decomposition : Complete decomposition with all components
     """
-    y_true = np.asarray(y_true)
-    y_pred = np.asarray(y_pred)
+    y_true, y_pred, sample_weight = _normalize_metric_inputs(y_true, y_pred, sample_weight)
     
     total = _weighted_cross_entropy(y_true, y_pred, sample_weight)
     refinement = ts_refinement_loss(y_true, y_pred, sample_weight)
@@ -355,8 +352,7 @@ def logloss_decomposition(y_true, y_pred, sample_weight=None):
     ts_refinement_loss : Just the refinement component
     calibration_loss : Just the calibration component
     """
-    y_true = np.asarray(y_true)
-    y_pred = np.asarray(y_pred)
+    y_true, y_pred, sample_weight = _normalize_metric_inputs(y_true, y_pred, sample_weight)
     
     # Clip predictions to avoid numerical issues
     eps = 1e-15
@@ -457,8 +453,7 @@ def brier_decomposition(y_true, y_pred, sample_weight=None):
     .. [2] Spiegelhalter, D. J. (1986). Probabilistic prediction in patient
            management and clinical trials. Statistics in Medicine, 5(5), 421-433.
     """
-    y_true = np.asarray(y_true)
-    y_pred = np.asarray(y_pred)
+    y_true, y_pred, sample_weight = _normalize_metric_inputs(y_true, y_pred, sample_weight)
     
     # Handle sample weights
     if sample_weight is None:
@@ -562,13 +557,11 @@ def brier_refinement_score(y_true, y_pred, sample_weight=None):
     """
     from sklearn.isotonic import IsotonicRegression
     
-    y_true = np.asarray(y_true)
-    y_pred = np.asarray(y_pred)
+    y_true, y_pred, sample_weight = _normalize_metric_inputs(y_true, y_pred, sample_weight)
     
     iso = IsotonicRegression(out_of_bounds='clip')
     sorted_idx = np.argsort(y_pred)
     if sample_weight is not None:
-        sample_weight = np.asarray(sample_weight)
         iso.fit(y_pred[sorted_idx], y_true[sorted_idx], 
                 sample_weight=sample_weight[sorted_idx])
     else:

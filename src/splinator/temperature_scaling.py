@@ -21,6 +21,80 @@ from typing import Optional, Union
 import warnings
 
 
+def _as_1d_metric_array(values, name):
+    """Ravel a 1D or single-column input to a 1D array.
+
+    Parameters
+    ----------
+    values : array-like
+        Input values.
+    name : str
+        Name used in error messages.
+
+    Returns
+    -------
+    array : ndarray of shape (n_samples,)
+        Flattened one-dimensional array.
+
+    Raises
+    ------
+    ValueError
+        If ``values`` is not one-dimensional or a single-column array.
+    """
+    array = np.asarray(values)
+    if array.ndim == 1:
+        return array
+    if array.ndim == 2 and array.shape[1] == 1:
+        return array[:, 0]
+    raise ValueError(
+        "{0} must be a 1D array or a single-column array; got shape {1}".format(
+            name, array.shape
+        )
+    )
+
+
+def _normalize_metric_inputs(y_true, y_pred, sample_weight=None):
+    """Normalize metric labels, predictions, and optional weights to 1D arrays.
+
+    Parameters
+    ----------
+    y_true : array-like
+        True binary labels.
+    y_pred : array-like
+        Predicted probabilities.
+    sample_weight : array-like, optional
+        Sample weights.
+
+    Returns
+    -------
+    y_true : ndarray of shape (n_samples,)
+    y_pred : ndarray of shape (n_samples,)
+    sample_weight : ndarray of shape (n_samples,) or None
+
+    Raises
+    ------
+    ValueError
+        If an input has an unsupported shape or the lengths do not match.
+    """
+    y_true = _as_1d_metric_array(y_true, 'y_true')
+    y_pred = _as_1d_metric_array(y_pred, 'y_pred')
+    if y_true.shape[0] != y_pred.shape[0]:
+        raise ValueError(
+            "y_true and y_pred must have the same length; got {0} and {1}".format(
+                y_true.shape[0], y_pred.shape[0]
+            )
+        )
+    if sample_weight is not None:
+        sample_weight = _as_1d_metric_array(sample_weight, 'sample_weight')
+        if sample_weight.shape[0] != y_true.shape[0]:
+            raise ValueError(
+                "sample_weight must have the same length as y_true; got {0} and {1}".format(
+                    sample_weight.shape[0], y_true.shape[0]
+                )
+            )
+    return y_true, y_pred, sample_weight
+
+
 def _weighted_cross_entropy(y_true, y_pred, sample_weight=None, eps=1e-15):
     """Compute (weighted) binary cross-entropy loss.
     
@@ -40,6 +114,7 @@ def _weighted_cross_entropy(y_true, y_pred, sample_weight=None, eps=1e-15):
     loss : float
         Mean (weighted) cross-entropy loss.
     """
+    y_true, y_pred, sample_weight = _normalize_metric_inputs(y_true, y_pred, sample_weight)
     y_pred = np.asarray(y_pred, dtype=np.float64)
     y_true = np.asarray(y_true, dtype=np.float64)
     
@@ -100,8 +175,7 @@ def find_optimal_temperature(
     The optimization is convex in log(T), so we optimize over log-space
     for better numerical stability.
     """
-    y_true = np.asarray(y_true)
-    y_pred = np.asarray(y_pred)
+    y_true, y_pred, sample_weight = _normalize_metric_inputs(y_true, y_pred, sample_weight)
     
     # Validate inputs
     if not np.all((y_true == 0) | (y_true == 1)):

@@ -7,8 +7,12 @@ from splinator.metrics import (
     expected_calibration_error,
     spiegelhalters_z_statistic,
     ts_refinement_loss,
+    ts_brier_refinement,
     calibration_loss,
     logloss_decomposition,
+    brier_decomposition,
+    brier_refinement_score,
+    brier_calibration_score,
 )
 from splinator.metric_wrappers import make_metric_wrapper
 import unittest
@@ -256,3 +260,77 @@ class TestMakeMetricWrapper:
         result = wrapper(y_pred_logits, MockDMatrix())
         
         assert result[0] == 'ts_refinement_loss'
+
+
+class TestMetricInputShapes:
+    """1D and (n, 1) metric inputs should agree; bad shapes should raise."""
+
+    def setup_method(self):
+        self.y_true = np.array([0, 0, 1, 1, 0, 1, 0, 1])
+        self.y_pred = np.array([0.2, 0.3, 0.7, 0.8, 0.4, 0.6, 0.35, 0.65])
+        self.y_true_col = self.y_true.reshape(-1, 1)
+        self.y_pred_col = self.y_pred.reshape(-1, 1)
+
+    def test_ts_refinement_loss_column_matches_1d(self):
+        loss_1d = ts_refinement_loss(self.y_true, self.y_pred)
+        loss_col = ts_refinement_loss(self.y_true_col, self.y_pred)
+        loss_both_col = ts_refinement_loss(self.y_true_col, self.y_pred_col)
+        np.testing.assert_allclose(loss_1d, loss_col)
+        np.testing.assert_allclose(loss_1d, loss_both_col)
+
+    def test_ts_brier_refinement_column_matches_1d(self):
+        score_1d = ts_brier_refinement(self.y_true, self.y_pred)
+        score_col = ts_brier_refinement(self.y_true_col, self.y_pred)
+        np.testing.assert_allclose(score_1d, score_col)
+
+    def test_logloss_decomposition_column_matches_1d(self):
+        decomp_1d = logloss_decomposition(self.y_true, self.y_pred)
+        decomp_col = logloss_decomposition(self.y_true_col, self.y_pred)
+        for key in decomp_1d:
+            np.testing.assert_allclose(decomp_1d[key], decomp_col[key])
+
+    def test_calibration_loss_column_matches_1d(self):
+        loss_1d = calibration_loss(self.y_true, self.y_pred)
+        loss_col = calibration_loss(self.y_true_col, self.y_pred)
+        np.testing.assert_allclose(loss_1d, loss_col)
+
+    def test_brier_metrics_column_match_1d(self):
+        np.testing.assert_allclose(
+            brier_refinement_score(self.y_true, self.y_pred),
+            brier_refinement_score(self.y_true_col, self.y_pred),
+        )
+        np.testing.assert_allclose(
+            brier_calibration_score(self.y_true, self.y_pred),
+            brier_calibration_score(self.y_true_col, self.y_pred),
+        )
+        decomp_1d = brier_decomposition(self.y_true, self.y_pred)
+        decomp_col = brier_decomposition(self.y_true_col, self.y_pred)
+        for key in decomp_1d:
+            np.testing.assert_allclose(decomp_1d[key], decomp_col[key])
+
+    def test_spiegelhalter_column_matches_1d(self):
+        stat_1d = spiegelhalters_z_statistic(self.y_true, self.y_pred)
+        stat_col = spiegelhalters_z_statistic(self.y_true_col, self.y_pred)
+        np.testing.assert_allclose(stat_1d, stat_col)
+
+    @pytest.mark.parametrize(
+        'metric_fn',
+        [
+            ts_refinement_loss,
+            ts_brier_refinement,
+            logloss_decomposition,
+            calibration_loss,
+            brier_refinement_score,
+            brier_calibration_score,
+            brier_decomposition,
+            spiegelhalters_z_statistic,
+        ],
+    )
+    def test_mismatched_lengths_raise(self, metric_fn):
+        with pytest.raises(ValueError, match="same length"):
+            metric_fn(self.y_true, self.y_pred[:-1])
+
+    def test_unsupported_shapes_raise(self):
+        y_true_2d = np.column_stack([self.y_true, self.y_true])
+        with pytest.raises(ValueError, match="single-column"):
+            ts_refinement_loss(y_true_2d, self.y_pred)
