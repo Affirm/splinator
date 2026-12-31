@@ -199,7 +199,9 @@ def spline_refinement_loss(y_true, y_pred, n_knots=5, C=1.0, sample_weight=None)
         Inverse regularization strength. Smaller = more regularization.
         Use C=1 or lower for early stopping stability.
     sample_weight : array-like of shape (n_samples,), optional
-        Sample weights (note: currently not passed to spline fitting).
+        Sample weights. Passed to the spline calibrator during fitting and
+        used when computing the weighted cross-entropy of the calibrated
+        probabilities.
         
     Returns
     -------
@@ -242,8 +244,9 @@ def spline_refinement_loss(y_true, y_pred, n_knots=5, C=1.0, sample_weight=None)
         C=C,
         monotonicity='increasing',
     )
-    calibrator.fit(y_pred.reshape(-1, 1), y_true)
-    calibrated = calibrator.predict_proba(y_pred.reshape(-1, 1))[:, 1]
+    calibrator.fit(y_pred.reshape(-1, 1), y_true, sample_weight=sample_weight)
+    # LinearSplineLogisticRegression.transform returns calibrated P(y=1)
+    calibrated = calibrator.transform(y_pred.reshape(-1, 1))
     
     # Clip calibrated predictions
     calibrated = np.clip(calibrated, eps, 1 - eps)
